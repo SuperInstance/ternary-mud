@@ -1,13 +1,19 @@
-pub mod ternary_lattice;
-pub mod room;
-pub mod dungeon;
 pub mod atmosphere;
+pub mod dungeon;
+pub mod error;
 pub mod hodge_navigation;
 pub mod lostness;
+pub mod room;
+pub mod ternary_lattice;
 
-pub use ternary_lattice::Ternary;
-pub use room::Room;
+pub use atmosphere::{discrete_laplacian, solve_dirichlet};
 pub use dungeon::Dungeon;
-pub use atmosphere::{solve_dirichlet, discrete_laplacian};
-pub use hodge_navigation::{NavigationDecomposition, hodge_decompose, traversal_decompose};
-pub use lostness::{LostnessReport, LostnessComponent};
+pub use error::MudError;
+pub use hodge_navigation::{hodge_decompose, traversal_decompose, NavigationDecomposition};
+pub use lostness::{LostnessComponent, LostnessReport};
+pub use room::Room;
+pub use ternary_lattice::Ternary;
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

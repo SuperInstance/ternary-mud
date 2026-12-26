@@ -41,7 +41,7 @@ impl Ternary {
         let a = self.value() as i32;
         let b = other.value() as i32;
         let sum = ((a + b) % 3 + 3) % 3; // proper mod 3
-        // Map: 0 → Threshold, 1 → Portal, 2 → Wall (since 2 ≡ -1 mod 3)
+                                         // Map: 0 → Threshold, 1 → Portal, 2 → Wall (since 2 ≡ -1 mod 3)
         match sum {
             0 => Ternary::Threshold,
             1 => Ternary::Portal,
@@ -116,14 +116,20 @@ mod tests {
         assert_eq!(Ternary::Threshold.compose(Ternary::Portal), Ternary::Portal);
         assert_eq!(Ternary::Wall.compose(Ternary::Threshold), Ternary::Wall);
         assert_eq!(Ternary::Portal.compose(Ternary::Threshold), Ternary::Portal);
-        assert_eq!(Ternary::Threshold.compose(Ternary::Threshold), Ternary::Threshold);
+        assert_eq!(
+            Ternary::Threshold.compose(Ternary::Threshold),
+            Ternary::Threshold
+        );
     }
 
     #[test]
     fn ternary_inverses() {
         assert_eq!(Ternary::Wall.compose(Ternary::Portal), Ternary::Threshold);
         assert_eq!(Ternary::Portal.compose(Ternary::Wall), Ternary::Threshold);
-        assert_eq!(Ternary::Threshold.compose(Ternary::Threshold), Ternary::Threshold);
+        assert_eq!(
+            Ternary::Threshold.compose(Ternary::Threshold),
+            Ternary::Threshold
+        );
     }
 
     #[test]
@@ -136,7 +142,10 @@ mod tests {
                     assert_eq!(
                         a.compose(b.compose(*c)),
                         a.compose(*b).compose(*c),
-                        "Associativity failed for ({:?}, {:?}, {:?})", a, b, c
+                        "Associativity failed for ({:?}, {:?}, {:?})",
+                        a,
+                        b,
+                        c
                     );
                 }
             }
@@ -170,14 +179,26 @@ mod tests {
     #[test]
     fn ternary_inverse_property() {
         // x.compose(inverse(x)) = Threshold for all x
-        assert_eq!(Ternary::Wall.compose(Ternary::Wall.inverse()), Ternary::Threshold);
-        assert_eq!(Ternary::Portal.compose(Ternary::Portal.inverse()), Ternary::Threshold);
-        assert_eq!(Ternary::Threshold.compose(Ternary::Threshold.inverse()), Ternary::Threshold);
+        assert_eq!(
+            Ternary::Wall.compose(Ternary::Wall.inverse()),
+            Ternary::Threshold
+        );
+        assert_eq!(
+            Ternary::Portal.compose(Ternary::Portal.inverse()),
+            Ternary::Threshold
+        );
+        assert_eq!(
+            Ternary::Threshold.compose(Ternary::Threshold.inverse()),
+            Ternary::Threshold
+        );
     }
 
     #[test]
     fn ternary_commutativity() {
-        assert_eq!(Ternary::Wall.compose(Ternary::Portal), Ternary::Portal.compose(Ternary::Wall));
+        assert_eq!(
+            Ternary::Wall.compose(Ternary::Portal),
+            Ternary::Portal.compose(Ternary::Wall)
+        );
         assert_eq!(Ternary::Wall.compose(Ternary::Wall), Ternary::Portal);
     }
 }
