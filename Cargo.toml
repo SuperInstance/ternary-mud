@@ -1,8 +1,8 @@
 [package]
 name = "ternary-mud"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Ternary algebra MUD room model with Hodge decomposition for algebraic lostness detection"
+description = "Ternary MUD room graph with a Dirichlet atmosphere solver and a repeat-visit lostness score"
 license = "MIT"
 repository = "https://github.com/SuperInstance/ternary-mud"
 

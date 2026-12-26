@@ -1,3 +1,4 @@
+use crate::error::MudError;
 use crate::room::Room;
 use crate::ternary_lattice::Ternary;
 use serde::{Deserialize, Serialize};
@@ -12,7 +13,29 @@ pub struct Dungeon {
     pub adjacency: Vec<Vec<Ternary>>,
 }
 
+/// Most rooms the builders will make. Adjacency is a full matrix.
+pub const MAX_ROOMS: usize = 4096;
+
+fn check_rooms(n: usize) -> Result<(), MudError> {
+    if n > MAX_ROOMS {
+        Err(MudError::TooManyRooms(n))
+    } else {
+        Ok(())
+    }
+}
+
 impl Dungeon {
+    /// True if there is a passage from `from` to `to`.
+    pub(crate) fn open(&self, from: usize, to: usize) -> bool {
+        let conn = self.adjacency.get(from).and_then(|row| row.get(to));
+        from != to && conn.is_some_and(|&c| c != Ternary::Wall)
+    }
+
+    /// True if there is a passage between the two rooms in either direction.
+    pub(crate) fn linked(&self, a: usize, b: usize) -> bool {
+        self.open(a, b) || self.open(b, a)
+    }
+
     pub fn new() -> Self {
         Dungeon {
             rooms: Vec::new(),
@@ -35,14 +58,20 @@ impl Dungeon {
     }
 
     /// Set a directed connection from `from` to `to`.
-    pub fn connect(&mut self, from: usize, to: usize, conn: Ternary) {
-        self.adjacency[from][to] = conn;
+    pub fn connect(&mut self, from: usize, to: usize, conn: Ternary) -> Result<(), MudError> {
+        let n = self.rooms.len();
+        if from >= n || to >= n {
+            return Err(MudError::NoSuchRoom(from.max(to)));
+        }
+        let cell = self.adjacency.get_mut(from).and_then(|row| row.get_mut(to));
+        *cell.ok_or(MudError::Malformed)? = conn;
+        Ok(())
     }
 
     /// Set a bidirectional connection.
-    pub fn connect_bidir(&mut self, a: usize, b: usize, conn: Ternary) {
-        self.adjacency[a][b] = conn;
-        self.adjacency[b][a] = conn;
+    pub fn connect_bidir(&mut self, a: usize, b: usize, conn: Ternary) -> Result<(), MudError> {
+        self.connect(a, b, conn)?;
+        self.connect(b, a, conn)
     }
 
     /// Number of rooms.
@@ -74,9 +103,9 @@ impl Dungeon {
             while head < queue.len() {
                 let node = queue[head];
                 head += 1;
-                for (j, &conn) in self.adjacency[node].iter().enumerate() {
-                    if component[j] == usize::MAX && conn != Ternary::Wall {
-                        component[j] = current;
+                for (j, seen) in component.iter_mut().enumerate() {
+                    if *seen == usize::MAX && self.linked(node, j) {
+                        *seen = current;
                         queue.push(j);
                     }
                 }
@@ -94,16 +123,13 @@ impl Dungeon {
 
     /// Count portal connections (non-trivial topology generators).
     pub fn portal_count(&self) -> usize {
+        let portal = |a: usize, b: usize| {
+            self.adjacency.get(a).and_then(|row| row.get(b)) == Some(&Ternary::Portal)
+        };
         let n = self.rooms.len();
-        let mut count = 0;
-        for i in 0..n {
-            for j in 0..n {
-                if self.adjacency[i][j] == Ternary::Portal && i < j {
-                    count += 1;
-                }
-            }
-        }
-        count
+        (0..n)
+            .map(|i| (i + 1..n).filter(|&j| portal(i, j) || portal(j, i)).count())
+            .sum()
     }
 
     /// Compute genus: cyclomatic number = |E| - |V| + |C|.
@@ -118,7 +144,7 @@ impl Dungeon {
         let mut edges: isize = 0;
         for i in 0..n {
             for j in (i + 1)..n {
-                if self.adjacency[i][j] != Ternary::Wall {
+                if self.linked(i, j) {
                     edges += 1;
                 }
             }
@@ -132,16 +158,13 @@ impl Dungeon {
     pub fn laplacian(&self) -> Vec<Vec<f64>> {
         let n = self.rooms.len();
         let mut l = vec![vec![0.0; n]; n];
-        for i in 0..n {
-            let mut degree = 0.0;
+        for (i, row) in l.iter_mut().enumerate() {
             for j in 0..n {
-                if i != j && self.adjacency[i][j] != Ternary::Wall {
-                    let weight = self.adjacency[i][j].value() as f64;
-                    l[i][j] = -weight;
-                    degree += weight;
+                if self.linked(i, j) {
+                    row[j] = -1.0;
+                    row[i] += 1.0;
                 }
             }
-            l[i][i] = degree;
         }
         l
     }
@@ -153,7 +176,7 @@ impl Dungeon {
         let mut edges = Vec::new();
         for i in 0..n {
             for j in 0..n {
-                if i != j && self.adjacency[i][j] != Ternary::Wall {
+                if self.open(i, j) {
                     edges.push((i, j));
                 }
             }
@@ -169,10 +192,13 @@ impl Dungeon {
 
     /// Find shortest path (BFS) from `start` to `end`, returning room indices.
     pub fn shortest_path(&self, start: usize, end: usize) -> Option<Vec<usize>> {
+        let n = self.rooms.len();
+        if start >= n || end >= n {
+            return None;
+        }
         if start == end {
             return Some(vec![start]);
         }
-        let n = self.rooms.len();
         let mut visited = vec![false; n];
         let mut parent = vec![usize::MAX; n];
         let mut queue = vec![start];
@@ -182,7 +208,7 @@ impl Dungeon {
             let node = queue[head];
             head += 1;
             for j in 0..n {
-                if !visited[j] && self.adjacency[node][j] != Ternary::Wall {
+                if !visited[j] && self.open(node, j) {
                     visited[j] = true;
                     parent[j] = node;
                     if j == end {
@@ -214,59 +240,47 @@ impl Default for Dungeon {
 
 impl Dungeon {
     /// Build a linear dungeon: room 0 -- 1 -- 2 -- ... -- (n-1)
-    pub fn linear(n: usize) -> Self {
+    pub fn linear(n: usize) -> Result<Self, MudError> {
+        check_rooms(n)?;
         let mut d = Dungeon::new();
         for i in 0..n {
             d.add_room(Room::new(format!("room_{}", i)));
         }
         for i in 0..n.saturating_sub(1) {
-            d.connect_bidir(i, i + 1, Ternary::Threshold);
+            d.connect_bidir(i, i + 1, Ternary::Threshold)?;
         }
-        d
+        Ok(d)
     }
 
     /// Build a ring dungeon: room 0 -- 1 -- 2 -- ... -- (n-1) -- 0
-    pub fn ring(n: usize) -> Self {
-        let mut d = Self::linear(n);
+    pub fn ring(n: usize) -> Result<Self, MudError> {
+        let mut d = Self::linear(n)?;
         if n > 2 {
-            d.connect_bidir(0, n - 1, Ternary::Threshold);
+            d.connect_bidir(0, n - 1, Ternary::Threshold)?;
         }
-        d
+        Ok(d)
     }
 
     /// Build a tree dungeon (binary tree of given depth).
-    pub fn tree(depth: usize) -> Self {
+    pub fn tree(depth: usize) -> Result<Self, MudError> {
+        // A tree of this depth has 2^(depth + 1) - 1 rooms.
+        if depth >= 12 {
+            return Err(MudError::TooManyRooms(usize::MAX));
+        }
         let node_count = (1 << (depth + 1)) - 1;
         let mut d = Dungeon::new();
         for i in 0..node_count {
             d.add_room(Room::new(format!("tree_{}", i)));
         }
-        for i in 0..node_count {
-            let left = 2 * i + 1;
-            let right = 2 * i + 2;
-            if left < node_count {
-                d.connect_bidir(i, left, Ternary::Threshold);
-            }
-            if right < node_count {
-                d.connect_bidir(i, right, Ternary::Threshold);
-            }
+        for i in 1..node_count {
+            d.connect_bidir((i - 1) / 2, i, Ternary::Threshold)?;
         }
-        d
+        Ok(d)
     }
 
     /// Build a dungeon with a dead-end branch.
-    pub fn dead_end_dungeon() -> Self {
-        let mut d = Dungeon::new();
-        // 0 - 1 - 2 (main path)
-        //         \
-        //          3 (dead end)
-        for i in 0..4 {
-            d.add_room(Room::new(format!("de_{}", i)));
-        }
-        d.connect_bidir(0, 1, Ternary::Threshold);
-        d.connect_bidir(1, 2, Ternary::Threshold);
-        d.connect_bidir(2, 3, Ternary::Threshold);
-        d
+    pub fn dead_end_dungeon() -> Result<Self, MudError> {
+        Self::linear(4)
     }
 }
 
@@ -276,14 +290,14 @@ mod tests {
 
     #[test]
     fn dungeon_connectivity_linear() {
-        let d = Dungeon::linear(5);
+        let d = Dungeon::linear(5).unwrap();
         assert!(d.is_connected());
         assert_eq!(d.genus(), 0); // tree: no cycles
     }
 
     #[test]
     fn dungeon_connectivity_ring() {
-        let d = Dungeon::ring(5);
+        let d = Dungeon::ring(5).unwrap();
         assert!(d.is_connected());
         assert_eq!(d.genus(), 1); // one cycle
     }
@@ -300,14 +314,14 @@ mod tests {
 
     #[test]
     fn dungeon_shortest_path_linear() {
-        let d = Dungeon::linear(5);
+        let d = Dungeon::linear(5).unwrap();
         let path = d.shortest_path(0, 4).unwrap();
         assert_eq!(path, vec![0, 1, 2, 3, 4]);
     }
 
     #[test]
     fn dungeon_shortest_path_ring() {
-        let d = Dungeon::ring(5);
+        let d = Dungeon::ring(5).unwrap();
         let path = d.shortest_path(0, 3).unwrap();
         // Shorter through 0-4-3 (length 3) vs 0-1-2-3 (length 4)
         assert_eq!(path.len(), 3);
@@ -315,11 +329,11 @@ mod tests {
 
     #[test]
     fn portal_creates_nontrivial_topology() {
-        let mut d = Dungeon::linear(5);
+        let mut d = Dungeon::linear(5).unwrap();
         // Linear 5: 4 edges, 5 vertices, 1 component → genus = 0
         assert_eq!(d.genus(), 0);
         // Add a portal shortcut 0↔4
-        d.connect_bidir(0, 4, Ternary::Portal);
+        d.connect_bidir(0, 4, Ternary::Portal).unwrap();
         // Now: 5 edges, 5 vertices, 1 component → genus = 1
         assert_eq!(d.genus(), 1);
         assert_eq!(d.portal_count(), 1);

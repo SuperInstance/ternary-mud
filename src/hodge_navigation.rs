@@ -1,5 +1,5 @@
-use crate::atmosphere::gaussian_elimination;
 use crate::dungeon::Dungeon;
+use crate::error::MudError;
 use serde::{Deserialize, Serialize};
 
 /// Hodge decomposition of a flow on the room graph.
@@ -49,95 +49,63 @@ impl NavigationDecomposition {
 /// - harmonic = mean(flow) on each room (constant component)
 /// - gradient = flow - harmonic (zero-mean component)
 /// - curl = 0 for vertex forms (curl lives on edges)
-pub fn hodge_decompose(dungeon: &Dungeon, flow: &[f64]) -> NavigationDecomposition {
+pub fn hodge_decompose(
+    dungeon: &Dungeon,
+    flow: &[f64],
+) -> Result<NavigationDecomposition, MudError> {
     let n = dungeon.rooms.len();
-    if n == 0 || flow.len() != n {
-        return NavigationDecomposition {
-            gradient: vec![0.0; n.max(flow.len())],
-            harmonic: vec![0.0; n.max(flow.len())],
-            curl: vec![0.0; n.max(flow.len())],
-        };
+    if flow.len() != n {
+        return Err(MudError::LengthMismatch {
+            expected: n,
+            got: flow.len(),
+        });
+    }
+    if flow.iter().any(|v| !v.is_finite()) {
+        return Err(MudError::InvalidValue);
     }
 
     let components = dungeon.connected_components();
-    let num_components = components.iter().max().copied().unwrap_or(0) + 1;
-
-    let mut gradient = vec![0.0; n];
-    let mut harmonic = vec![0.0; n];
-
-    for c in 0..num_components {
-        // Find rooms in this component
-        let rooms: Vec<usize> = (0..n).filter(|&i| components[i] == c).collect();
-        if rooms.is_empty() {
-            continue;
-        }
-
-        // Mean flow in this component = harmonic (projection onto Ker(L))
-        let mean: f64 = rooms.iter().map(|&i| flow[i]).sum::<f64>() / rooms.len() as f64;
-
-        for &i in &rooms {
-            harmonic[i] = mean;
-            gradient[i] = flow[i] - mean;
-        }
+    let count = components.iter().max().map_or(0, |c| c + 1);
+    let mut sum = vec![0.0; count];
+    let mut size = vec![0usize; count];
+    for (&c, &v) in components.iter().zip(flow) {
+        sum[c] += v;
+        size[c] += 1;
     }
+    let harmonic: Vec<f64> = components
+        .iter()
+        .map(|&c| sum[c] / size[c] as f64)
+        .collect();
+    let gradient = flow.iter().zip(&harmonic).map(|(v, h)| v - h).collect();
 
-    NavigationDecomposition {
+    Ok(NavigationDecomposition {
         gradient,
         harmonic,
         curl: vec![0.0; n],
-    }
+    })
 }
 
 /// Traversal-focused decomposition with dead-end (curl) detection.
 ///
 /// Extends the standard Hodge split by detecting degree-1 rooms (dead ends)
 /// and assigning their visit energy to the curl component.
-pub fn traversal_decompose(dungeon: &Dungeon, visits: &[f64]) -> NavigationDecomposition {
-    let n = dungeon.rooms.len();
-    if n == 0 {
-        return NavigationDecomposition {
-            gradient: vec![],
-            harmonic: vec![],
-            curl: vec![],
-        };
+pub fn traversal_decompose(
+    dungeon: &Dungeon,
+    visits: &[f64],
+) -> Result<NavigationDecomposition, MudError> {
+    let mut decomp = hodge_decompose(dungeon, visits)?;
+    if visits.iter().any(|&v| v < 0.0) {
+        return Err(MudError::InvalidValue);
     }
-
-    let decomp = hodge_decompose(dungeon, visits);
-
-    // Identify dead-end rooms (degree ≤ 1) and assign their visits to curl
-    let mut curl = vec![0.0; n];
-    for i in 0..n {
-        let neighbor_count: usize = (0..n)
-            .filter(|&j| j != i && dungeon.adjacency[i][j] != crate::ternary_lattice::Ternary::Wall)
+    for (i, &v) in visits.iter().enumerate() {
+        let neighbors = (0..dungeon.rooms.len())
+            .filter(|&j| dungeon.linked(i, j))
             .count();
-        if neighbor_count <= 1 {
-            curl[i] = visits[i].abs();
+        if neighbors <= 1 {
+            decomp.curl[i] = (v - 1.0).max(0.0);
         }
     }
-
-    NavigationDecomposition {
-        gradient: decomp.gradient,
-        harmonic: decomp.harmonic,
-        curl,
-    }
-}
-
-/// Solve L · x = b with regularization (for internal use in atmosphere).
-/// Solve L · x = b with regularization.
-#[allow(dead_code)]
-pub(crate) fn solve_laplacian(lap: &[Vec<f64>], b: &[f64], n: usize) -> Vec<f64> {
-    if n == 0 {
-        return vec![];
-    }
-    let eps = 1e-8;
-    let mut a = vec![vec![0.0; n]; n];
-    for i in 0..n {
-        for j in 0..n {
-            a[i][j] = lap[i][j];
-        }
-        a[i][i] += eps;
-    }
-    gaussian_elimination(&a, b)
+    Ok(decomp)
 }
 
 #[cfg(test)]
@@ -148,9 +116,9 @@ mod tests {
     #[test]
     fn linear_dungeon_no_harmonic() {
         // Linear dungeon: non-uniform gradient flow → small harmonic
-        let d = Dungeon::linear(5);
+        let d = Dungeon::linear(5).unwrap();
         let visits = vec![0.0, 1.0, 2.0, 3.0, 4.0];
-        let decomp = hodge_decompose(&d, &visits);
+        let decomp = hodge_decompose(&d, &visits).unwrap();
         // Harmonic = mean = 2.0 on all rooms
         assert!((decomp.harmonic[0] - 2.0).abs() < 1e-6);
         // Gradient = visits - mean
@@ -165,9 +133,9 @@ mod tests {
     #[test]
     fn ring_dungeon_has_harmonic() {
         // Ring with uniform visits: ALL energy is harmonic
-        let d = Dungeon::ring(4);
+        let d = Dungeon::ring(4).unwrap();
         let visits = vec![1.0, 1.0, 1.0, 1.0];
-        let decomp = hodge_decompose(&d, &visits);
+        let decomp = hodge_decompose(&d, &visits).unwrap();
         // Harmonic = mean = 1.0, gradient = 0.0 everywhere
         for i in 0..4 {
             assert!((decomp.harmonic[i] - 1.0).abs() < 1e-6);
@@ -178,18 +146,18 @@ mod tests {
 
     #[test]
     fn hodge_decomposition_preserves_flow() {
-        let d = Dungeon::ring(4);
+        let d = Dungeon::ring(4).unwrap();
         let flow = vec![1.0, 3.0, 2.0, 0.5];
-        let decomp = hodge_decompose(&d, &flow);
+        let decomp = hodge_decompose(&d, &flow).unwrap();
         let n = d.rooms.len();
-        for i in 0..n {
+        for (i, &original) in flow.iter().enumerate().take(n) {
             let reconstructed = decomp.gradient[i] + decomp.harmonic[i] + decomp.curl[i];
             assert!(
-                (reconstructed - flow[i]).abs() < 1e-10,
+                (reconstructed - original).abs() < 1e-10,
                 "Room {}: reconstructed = {}, flow = {}",
                 i,
                 reconstructed,
-                flow[i]
+                original
             );
         }
     }
@@ -197,12 +165,12 @@ mod tests {
     #[test]
     fn portal_creates_harmonic_component() {
         // Multiple portals → cycles → uniform flow is harmonic
-        let mut d = Dungeon::linear(5);
-        d.connect_bidir(0, 3, Ternary::Portal);
-        d.connect_bidir(1, 4, Ternary::Portal);
+        let mut d = Dungeon::linear(5).unwrap();
+        d.connect_bidir(0, 3, Ternary::Portal).unwrap();
+        d.connect_bidir(1, 4, Ternary::Portal).unwrap();
         assert_eq!(d.genus(), 2);
         let visits = vec![1.0, 1.0, 1.0, 1.0, 1.0];
-        let decomp = hodge_decompose(&d, &visits);
+        let decomp = hodge_decompose(&d, &visits).unwrap();
         // Uniform = purely harmonic
         assert!(decomp.gradient_norm() < 1e-10);
         assert!(decomp.harmonic_norm() > 0.1);
@@ -211,15 +179,15 @@ mod tests {
     #[test]
     fn ternary_composition_matches_hodge() {
         // Portal changes topology: gradient flow should differ
-        let mut d = Dungeon::linear(4);
+        let mut d = Dungeon::linear(4).unwrap();
         assert_eq!(d.genus(), 0);
         let visits = vec![0.0, 1.0, 2.0, 3.0];
 
-        let decomp_no = hodge_decompose(&d, &visits);
+        let decomp_no = hodge_decompose(&d, &visits).unwrap();
 
-        d.connect_bidir(0, 3, Ternary::Portal);
+        d.connect_bidir(0, 3, Ternary::Portal).unwrap();
         assert_eq!(d.genus(), 1);
-        let decomp_yes = hodge_decompose(&d, &visits);
+        let decomp_yes = hodge_decompose(&d, &visits).unwrap();
 
         // For a connected graph, harmonic = mean regardless of topology
         // But the *interpretation* changes: more cycles = more room for harmonic flow
@@ -230,13 +198,13 @@ mod tests {
 
     #[test]
     fn multiple_portals_multiple_harmonics() {
-        let mut d = Dungeon::linear(6);
-        d.connect_bidir(0, 3, Ternary::Portal);
-        d.connect_bidir(1, 4, Ternary::Portal);
-        d.connect_bidir(2, 5, Ternary::Portal);
+        let mut d = Dungeon::linear(6).unwrap();
+        d.connect_bidir(0, 3, Ternary::Portal).unwrap();
+        d.connect_bidir(1, 4, Ternary::Portal).unwrap();
+        d.connect_bidir(2, 5, Ternary::Portal).unwrap();
         assert_eq!(d.genus(), 3);
         let visits = vec![2.0, 2.0, 2.0, 2.0, 2.0, 2.0];
-        let decomp = hodge_decompose(&d, &visits);
+        let decomp = hodge_decompose(&d, &visits).unwrap();
         // Uniform visits → all harmonic
         assert!(decomp.harmonic_norm() > 0.1);
         assert!(decomp.gradient_norm() < 1e-10);
@@ -244,9 +212,9 @@ mod tests {
 
     #[test]
     fn traversal_detects_dead_ends() {
-        let d = Dungeon::linear(5);
+        let d = Dungeon::linear(5).unwrap();
         let visits = vec![0.0, 0.0, 0.0, 1.0, 10.0];
-        let decomp = traversal_decompose(&d, &visits);
+        let decomp = traversal_decompose(&d, &visits).unwrap();
         // Rooms 0 and 4 are dead ends (degree 1)
         assert!(decomp.curl[0] > 0.0 || decomp.curl[4] > 0.0);
     }

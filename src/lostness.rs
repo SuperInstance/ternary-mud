@@ -1,4 +1,5 @@
 use crate::dungeon::Dungeon;
+use crate::error::MudError;
 use crate::hodge_navigation::traversal_decompose;
 use serde::{Deserialize, Serialize};
 
@@ -39,61 +40,42 @@ impl LostnessReport {
         visits: &[f64],
         current_room: usize,
         goal_room: usize,
-    ) -> Self {
+    ) -> Result<Self, MudError> {
         let n = dungeon.rooms.len();
-        if n == 0 || visits.is_empty() {
-            return LostnessReport {
-                score: 0.0,
-                component: LostnessComponent::OnPath,
-                suggested_exit: None,
-            };
+        if current_room >= n || goal_room >= n {
+            return Err(MudError::NoSuchRoom(current_room.max(goal_room)));
         }
+        let decomp = traversal_decompose(dungeon, visits)?;
+        let total: f64 = visits.iter().sum();
+        if !(total.is_finite() && total > 0.0) {
+            return Err(MudError::InvalidValue);
+        }
+        let wasted: f64 = decomp.curl.iter().sum();
 
-        let decomp = traversal_decompose(dungeon, visits);
-
-        let gradient_energy = decomp.gradient_norm();
-        let curl_energy = decomp.curl_norm();
-        let harmonic_energy = decomp.harmonic_norm();
-
-        // For connected graphs, harmonic is constant (= mean visits).
-        // We compare gradient vs curl for the "active" movement.
-        let total_active = gradient_energy + curl_energy;
-
-        let (score, component) = if total_active < 1e-10 {
-            // No gradient or curl: uniform visits
-            // On a ring (genus > 0) this means player is circling
-            if harmonic_energy > 0.01 && dungeon.genus() > 0 {
-                (1.0, LostnessComponent::Circling)
-            } else {
-                (0.0, LostnessComponent::OnPath)
-            }
-        } else {
-            let curl_frac = curl_energy / total_active;
-            let score = curl_frac;
-
-            let component = if curl_frac > 0.5 {
+        let (score, component) = if wasted > 0.0 {
+            let share = wasted / total;
+            let component = if share > 0.5 {
                 LostnessComponent::DeadEnd
             } else {
-                // Has directional gradient movement → on path
                 LostnessComponent::OnPath
             };
-
-            (score, component)
-        };
-
-        let suggested_exit = if current_room != goal_room {
-            dungeon
-                .shortest_path(current_room, goal_room)
-                .and_then(|path| if path.len() > 1 { Some(path[1]) } else { None })
+            (share, component)
+        } else if decomp.gradient_norm() < 1e-10 && dungeon.genus() > 0 {
+            // Every room of a dungeon with a loop visited equally often.
+            (1.0, LostnessComponent::Circling)
         } else {
-            None
+            (0.0, LostnessComponent::OnPath)
         };
 
-        LostnessReport {
+        let suggested_exit = dungeon
+            .shortest_path(current_room, goal_room)
+            .and_then(|path| path.get(1).copied());
+
+        Ok(LostnessReport {
             score: score.clamp(0.0, 1.0),
             component,
             suggested_exit,
-        }
+        })
     }
 }
 
@@ -104,11 +86,11 @@ mod tests {
     #[test]
     fn on_path_player_low_lostness() {
         // Gradient flow: visits increase monotonically, no dead-end visits
-        let d = Dungeon::linear(5);
+        let d = Dungeon::linear(5).unwrap();
         // Interior rooms 1,2,3 have degree 2; dead-end rooms 0,4 have degree 1
         // If we avoid the dead ends:
         let visits = vec![0.0, 1.0, 2.0, 3.0, 0.0];
-        let report = LostnessReport::analyze(&d, &visits, 2, 4);
+        let report = LostnessReport::analyze(&d, &visits, 2, 4).unwrap();
         assert!(report.score < 0.1, "On-path score = {}", report.score);
         assert_eq!(report.component, LostnessComponent::OnPath);
     }
@@ -116,59 +98,59 @@ mod tests {
     #[test]
     fn circling_player_detected() {
         // Uniform visits on ring = purely harmonic = circling
-        let d = Dungeon::ring(4);
+        let d = Dungeon::ring(4).unwrap();
         let visits = vec![1.0, 1.0, 1.0, 1.0];
-        let report = LostnessReport::analyze(&d, &visits, 0, 2);
+        let report = LostnessReport::analyze(&d, &visits, 0, 2).unwrap();
         assert_eq!(report.component, LostnessComponent::Circling);
     }
 
     #[test]
     fn dead_end_player_detected() {
         // Player stuck in dead-end rooms of linear dungeon
-        let d = Dungeon::linear(5);
+        let d = Dungeon::linear(5).unwrap();
         let visits = vec![10.0, 0.0, 0.0, 0.0, 10.0];
-        let report = LostnessReport::analyze(&d, &visits, 4, 0);
+        let report = LostnessReport::analyze(&d, &visits, 4, 0).unwrap();
         assert_eq!(report.component, LostnessComponent::DeadEnd);
     }
 
     #[test]
     fn suggested_exit_points_toward_goal() {
-        let d = Dungeon::linear(5);
+        let d = Dungeon::linear(5).unwrap();
         let visits = vec![1.0, 1.0, 1.0, 1.0, 1.0];
-        let report = LostnessReport::analyze(&d, &visits, 2, 4);
+        let report = LostnessReport::analyze(&d, &visits, 2, 4).unwrap();
         assert_eq!(report.suggested_exit, Some(3));
     }
 
     #[test]
     fn suggested_exit_from_dead_end() {
-        let d = Dungeon::linear(5);
+        let d = Dungeon::linear(5).unwrap();
         let visits = vec![1.0, 0.0, 0.0, 0.0, 5.0];
-        let report = LostnessReport::analyze(&d, &visits, 4, 0);
+        let report = LostnessReport::analyze(&d, &visits, 4, 0).unwrap();
         assert_eq!(report.suggested_exit, Some(3));
     }
 
     #[test]
     fn at_goal_no_suggestion() {
-        let d = Dungeon::linear(3);
+        let d = Dungeon::linear(3).unwrap();
         let visits = vec![1.0, 2.0, 3.0];
-        let report = LostnessReport::analyze(&d, &visits, 2, 2);
+        let report = LostnessReport::analyze(&d, &visits, 2, 2).unwrap();
         assert_eq!(report.suggested_exit, None);
     }
 
     #[test]
     fn lostness_score_bounded() {
-        let d = Dungeon::ring(4);
+        let d = Dungeon::ring(4).unwrap();
         let visits = vec![10.0, 10.0, 10.0, 10.0];
-        let report = LostnessReport::analyze(&d, &visits, 0, 2);
+        let report = LostnessReport::analyze(&d, &visits, 0, 2).unwrap();
         assert!(report.score >= 0.0 && report.score <= 1.0);
     }
 
     #[test]
     fn path_players_have_low_score() {
         // Monotonic visits through a linear dungeon, no dead-end time
-        let d = Dungeon::linear(6);
+        let d = Dungeon::linear(6).unwrap();
         let visits = vec![0.0, 1.0, 2.0, 3.0, 4.0, 0.0];
-        let report = LostnessReport::analyze(&d, &visits, 3, 5);
+        let report = LostnessReport::analyze(&d, &visits, 3, 5).unwrap();
         assert!(report.score < 0.1, "Score = {}", report.score);
     }
 }
