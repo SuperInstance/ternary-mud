@@ -1,6 +1,6 @@
-use serde::{Deserialize, Serialize};
 use crate::dungeon::Dungeon;
 use crate::hodge_navigation::traversal_decompose;
+use serde::{Deserialize, Serialize};
 
 /// Lostness component classification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,7 +82,8 @@ impl LostnessReport {
         };
 
         let suggested_exit = if current_room != goal_room {
-            dungeon.shortest_path(current_room, goal_room)
+            dungeon
+                .shortest_path(current_room, goal_room)
                 .and_then(|path| if path.len() > 1 { Some(path[1]) } else { None })
         } else {
             None

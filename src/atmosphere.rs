@@ -11,12 +11,11 @@ use crate::dungeon::Dungeon;
 /// This uses Gaussian elimination (no external deps).
 
 /// Mark which rooms are boundary (fixed) vs interior (to solve).
-pub fn solve_dirichlet(
-    dungeon: &Dungeon,
-    boundary: &[(usize, f64)],
-) -> Vec<f64> {
+pub fn solve_dirichlet(dungeon: &Dungeon, boundary: &[(usize, f64)]) -> Vec<f64> {
     let n = dungeon.rooms.len();
-    if n == 0 { return vec![]; }
+    if n == 0 {
+        return vec![];
+    }
 
     let mut is_boundary = vec![false; n];
     let mut values = vec![0.0; n];
@@ -48,7 +47,9 @@ pub fn solve_dirichlet(
     for (vi, &room_idx) in interior.iter().enumerate() {
         let mut degree = 0.0;
         for j in 0..n {
-            if room_idx == j { continue; }
+            if room_idx == j {
+                continue;
+            }
             if dungeon.adjacency[room_idx][j] != crate::ternary_lattice::Ternary::Wall {
                 degree += 1.0;
                 if is_boundary[j] {
@@ -75,7 +76,9 @@ pub fn solve_dirichlet(
 /// Solves Ax = b where A is m x m.
 pub(crate) fn gaussian_elimination(a: &[Vec<f64>], b: &[f64]) -> Vec<f64> {
     let m = b.len();
-    if m == 0 { return vec![]; }
+    if m == 0 {
+        return vec![];
+    }
 
     // Augmented matrix
     let mut aug = vec![vec![0.0; m + 1]; m];
@@ -104,7 +107,9 @@ pub(crate) fn gaussian_elimination(a: &[Vec<f64>], b: &[f64]) -> Vec<f64> {
         }
 
         let pivot = aug[col][col];
-        if pivot.abs() < 1e-12 { continue; }
+        if pivot.abs() < 1e-12 {
+            continue;
+        }
 
         // Eliminate below
         for row in (col + 1)..m {
@@ -136,11 +141,15 @@ pub fn verify_laplacian(dungeon: &Dungeon, values: &[f64], boundary: &[(usize, b
     let mut residuals = vec![0.0; n];
 
     for i in 0..n {
-        if boundary.iter().any(|&(idx, _)| idx == i) { continue; }
+        if boundary.iter().any(|&(idx, _)| idx == i) {
+            continue;
+        }
         let mut degree = 0.0;
         let mut neighbor_sum = 0.0;
         for j in 0..n {
-            if i == j { continue; }
+            if i == j {
+                continue;
+            }
             if dungeon.adjacency[i][j] != crate::ternary_lattice::Ternary::Wall {
                 degree += 1.0;
                 neighbor_sum += values[j];
@@ -162,7 +171,9 @@ pub fn discrete_laplacian(dungeon: &Dungeon, values: &[f64]) -> Vec<f64> {
         let mut degree = 0.0;
         let mut neighbor_sum = 0.0;
         for j in 0..n {
-            if i == j { continue; }
+            if i == j {
+                continue;
+            }
             if dungeon.adjacency[i][j] != crate::ternary_lattice::Ternary::Wall {
                 degree += 1.0;
                 neighbor_sum += values[j];

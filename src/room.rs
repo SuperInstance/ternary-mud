@@ -1,6 +1,6 @@
-use std::collections::HashMap;
-use serde::{Deserialize, Serialize};
 use crate::ternary_lattice::Ternary;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 /// A room in the dungeon — the universal context container.
 ///
@@ -44,7 +44,10 @@ impl Room {
 
     /// Get the ternary connection type to a target room, if an exit exists.
     pub fn connection_to(&self, target: usize) -> Option<Ternary> {
-        self.exits.values().find(|(t, _)| *t == target).map(|(_, c)| *c)
+        self.exits
+            .values()
+            .find(|(t, _)| *t == target)
+            .map(|(_, c)| *c)
     }
 
     /// List all exit names.

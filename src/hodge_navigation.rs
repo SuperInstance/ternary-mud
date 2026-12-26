@@ -1,6 +1,6 @@
-use serde::{Deserialize, Serialize};
-use crate::dungeon::Dungeon;
 use crate::atmosphere::gaussian_elimination;
+use crate::dungeon::Dungeon;
+use serde::{Deserialize, Serialize};
 
 /// Hodge decomposition of a flow on the room graph.
 ///
@@ -68,7 +68,9 @@ pub fn hodge_decompose(dungeon: &Dungeon, flow: &[f64]) -> NavigationDecompositi
     for c in 0..num_components {
         // Find rooms in this component
         let rooms: Vec<usize> = (0..n).filter(|&i| components[i] == c).collect();
-        if rooms.is_empty() { continue; }
+        if rooms.is_empty() {
+            continue;
+        }
 
         // Mean flow in this component = harmonic (projection onto Ker(L))
         let mean: f64 = rooms.iter().map(|&i| flow[i]).sum::<f64>() / rooms.len() as f64;
@@ -124,7 +126,9 @@ pub fn traversal_decompose(dungeon: &Dungeon, visits: &[f64]) -> NavigationDecom
 /// Solve L · x = b with regularization.
 #[allow(dead_code)]
 pub(crate) fn solve_laplacian(lap: &[Vec<f64>], b: &[f64], n: usize) -> Vec<f64> {
-    if n == 0 { return vec![]; }
+    if n == 0 {
+        return vec![];
+    }
     let eps = 1e-8;
     let mut a = vec![vec![0.0; n]; n];
     for i in 0..n {
@@ -180,8 +184,13 @@ mod tests {
         let n = d.rooms.len();
         for i in 0..n {
             let reconstructed = decomp.gradient[i] + decomp.harmonic[i] + decomp.curl[i];
-            assert!((reconstructed - flow[i]).abs() < 1e-10,
-                "Room {}: reconstructed = {}, flow = {}", i, reconstructed, flow[i]);
+            assert!(
+                (reconstructed - flow[i]).abs() < 1e-10,
+                "Room {}: reconstructed = {}, flow = {}",
+                i,
+                reconstructed,
+                flow[i]
+            );
         }
     }
 

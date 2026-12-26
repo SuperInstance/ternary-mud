@@ -1,6 +1,6 @@
-use serde::{Deserialize, Serialize};
-use crate::ternary_lattice::Ternary;
 use crate::room::Room;
+use crate::ternary_lattice::Ternary;
+use serde::{Deserialize, Serialize};
 
 /// A dungeon as a category: objects are rooms, morphisms are doors.
 ///
@@ -58,11 +58,15 @@ impl Dungeon {
     /// Returns a vector of component IDs, one per room.
     pub fn connected_components(&self) -> Vec<usize> {
         let n = self.rooms.len();
-        if n == 0 { return vec![]; }
+        if n == 0 {
+            return vec![];
+        }
         let mut component = vec![usize::MAX; n];
         let mut current = 0;
         for start in 0..n {
-            if component[start] != usize::MAX { continue; }
+            if component[start] != usize::MAX {
+                continue;
+            }
             // BFS
             let mut queue = vec![start];
             component[start] = current;
@@ -106,7 +110,9 @@ impl Dungeon {
     /// This counts independent cycles in the dungeon graph.
     pub fn genus(&self) -> usize {
         let n = self.rooms.len();
-        if n == 0 { return 0; }
+        if n == 0 {
+            return 0;
+        }
         let components = self.connected_components();
         let num_components = *components.iter().max().unwrap_or(&0) + 1;
         let mut edges: isize = 0;
@@ -163,7 +169,9 @@ impl Dungeon {
 
     /// Find shortest path (BFS) from `start` to `end`, returning room indices.
     pub fn shortest_path(&self, start: usize, end: usize) -> Option<Vec<usize>> {
-        if start == end { return Some(vec![start]); }
+        if start == end {
+            return Some(vec![start]);
+        }
         let n = self.rooms.len();
         let mut visited = vec![false; n];
         let mut parent = vec![usize::MAX; n];
