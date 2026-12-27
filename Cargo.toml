@@ -3,6 +3,11 @@ name = "ternary-mud"
 version = "0.2.0"
 edition = "2021"
 description = "Ternary MUD room graph with a Dirichlet atmosphere solver and a repeat-visit lostness score"
+homepage = "https://github.com/SuperInstance/ternary-mud"
+documentation = "https://docs.rs/ternary-mud"
+readme = "README.md"
+keywords = ["ternary", "mud", "dungeon", "dirichlet", "graph"]
+categories = ["game-development", "mathematics", "algorithms"]
 license = "MIT"
 repository = "https://github.com/SuperInstance/ternary-mud"
 
