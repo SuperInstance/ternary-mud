@@ -175,3 +175,15 @@ Solves Δf(v) = 0 at interior rooms with fixed boundary values. Uses Gaussian el
 - **ternary-topology** — Topological invariants (Betti numbers, fundamental group)
 - **ternary-consensus** — Distributed agreement via ternary voting
 - **symplectic-fleet** — Fleet dynamics as symplectic manifold, conservation laws
+
+## Limitations
+
+This is a 0.x research-grade crate: the API may change between minor versions, and it has not been independently audited. Where results are numerical, they are computed in floating point with tolerances, so validate against your own references before relying on them in production.
+
+## Links
+
+- API docs: https://docs.rs/ternary-mud
+- crates.io: https://crates.io/crates/ternary-mud
+- Sibling crate: [ternary-bayesian](https://crates.io/crates/ternary-bayesian)
+- Sibling crate: [ternary-coordination](https://crates.io/crates/ternary-coordination)
+- Sibling crate: [ternary-gauge-theory](https://crates.io/crates/ternary-gauge-theory)
